@@ -1,0 +1,237 @@
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { BrowserRouter, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import {
+  Activity, ArrowRight, ArrowUpRight, BarChart3, BookOpen, CalendarDays, Check, ChevronDown, ChevronRight,
+  CircleHelp, Clock3, Cloud, Compass, Cpu, Database, Filter, Gauge, GraduationCap, Info, Layers3, Leaf,
+  MapPin, Megaphone, Menu, MessageSquareText, Radio, Search, Send, ShieldCheck, Signal, Sparkles, Users,
+  Wifi, X,
+} from 'lucide-react'
+import {
+  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
+  Tooltip, XAxis, YAxis,
+} from 'recharts'
+import { crowdValues, getComfortScore, getScoreLabel, noiseValues, seatingValues, wifiValues, type CrowdLevel, type Location, type NoiseLevel, type SeatingLevel, type WifiLevel } from './domain'
+import { sampleAnnouncements, sampleEvents, studentProfile, university } from './identity'
+import { useCampus } from './useCampus'
+
+const navigation = [
+  { to: '/', label: 'Dashboard', icon: BarChart3, end: true },
+  { to: '/radar', label: 'Campus radar', icon: Radio },
+  { to: '/locations', label: 'Explore locations', icon: Compass },
+  { to: '/report', label: 'Quick report', icon: MessageSquareText },
+  { to: '/analytics', label: 'Analytics', icon: Activity },
+]
+const projectNavigation = [
+  { to: '/aws', label: 'AWS architecture', icon: Cloud },
+  { to: '/profile', label: 'Student profile', icon: GraduationCap },
+  { to: '/about', label: 'About project', icon: CircleHelp },
+]
+
+function AppShell() {
+  const { pathname } = useLocation()
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const pageName = [...navigation, ...projectNavigation].find((item) => item.to === pathname)?.label ?? 'CampusPulse'
+  return <div className="app-shell">
+    {sidebarOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+    <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
+      <div className="brand-lockup"><div className="srmu-wordmark"><img src="/srmu-logo.png" alt="Shri Ramswaroop Memorial University official logo" /></div><div className="product-lockup"><div className="brand-mark"><Leaf size={18} strokeWidth={2.2} /></div><div><span className="brand-name">CampusPulse</span><span className="brand-caption">SMART CAMPUS COMFORT RADAR</span></div></div><button className="icon-button sidebar-close" aria-label="Close navigation" onClick={() => setSidebarOpen(false)}><X size={18} /></button></div>
+      <div className="campus-switcher"><span className="campus-avatar">SR</span><span className="campus-copy"><strong>SRMU Campus</strong><small>Lucknow, Uttar Pradesh</small></span><ChevronDown size={15} /></div>
+      <nav className="side-nav" aria-label="Main navigation"><span className="nav-caption">WORKSPACE</span>{navigation.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} onClick={() => setSidebarOpen(false)} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><Icon size={18} /><span>{label}</span>{label === 'Quick report' && <span className="nav-plus">+</span>}</NavLink>)}<span className="nav-caption nav-caption-spaced">PROJECT</span>{projectNavigation.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} onClick={() => setSidebarOpen(false)} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>
+      <div className="sidebar-bottom"><div className="live-card"><span className="sample-indicator" /><div><strong>SRMU demo view</strong><small>7 illustrative sample areas</small></div><Signal size={17} /></div><NavLink to="/profile" onClick={() => setSidebarOpen(false)} className="profile-row"><div className="profile-avatar">SS</div><div className="profile-copy"><strong>{studentProfile.firstName} Siddiqui</strong><small>{studentProfile.programShort} · Group {studentProfile.group}</small></div><ChevronRight className="profile-chevron" size={15} /></NavLink></div>
+    </aside>
+    <main className="main-area"><header className="topbar"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={20} /></button><div className="university-header"><span className="srmu-seal"><img src="/srmu-logo.png" alt="" /></span><div><strong>{university.name}</strong><small>{university.city} · SRMU Campus</small></div></div><div className="breadcrumb"><ChevronRight size={13} /><strong>{pageName}</strong></div><div className="topbar-actions"><span className="term-pill"><span /> SAMPLE DEMO DATA</span><NavLink className="help-button" to="/about" aria-label="About this project" title="About this project"><Info size={17} /></NavLink></div></header><div className="page-content"><Outlet /></div><footer className="app-footer"><span>{university.name} <span className="footer-dot">·</span> {university.city}</span><span>CampusPulse <span className="footer-dot">·</span> SAMPLE DATA <span className="footer-status" /></span></footer></main>
+  </div>
+}
+
+function PageIntro({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
+  return <div className="page-intro"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action && <div className="intro-action">{action}</div>}</div>
+}
+
+function ScoreBadge({ score, compact = false }: { score: number; compact?: boolean }) {
+  const tone = score >= 80 ? 'excellent' : score >= 60 ? 'comfortable' : score >= 40 ? 'moderate' : 'uncomfortable'
+  return <span className={`score-badge ${tone} ${compact ? 'score-compact' : ''}`}><span className="score-dot" />{score}<small>{compact ? '' : ` ${getScoreLabel(score)}`}</small></span>
+}
+
+function StatCard({ label, value, note, icon: Icon, tone, trend }: { label: string; value: string | number; note: string; icon: typeof Users; tone: string; trend?: boolean }) {
+  return <article className="stat-card"><div className="stat-top"><span>{label}</span><span className={`stat-icon ${tone}`}><Icon size={18} /></span></div><div className="stat-value">{value}</div><div className="stat-note">{trend && <span className="trend"><ArrowUpRight size={13} /></span>}{note}</div></article>
+}
+
+function Dashboard() {
+  const { campusLocations, reports } = useCampus()
+  const ranked = [...campusLocations].sort((a, b) => getComfortScore(b) - getComfortScore(a))
+  const average = Math.round(campusLocations.reduce((sum, item) => sum + getComfortScore(item), 0) / campusLocations.length)
+  const comfortable = campusLocations.filter((item) => getComfortScore(item) >= 60).length
+  const crowded = campusLocations.filter((item) => item.crowd === 'High').length
+  const suggestion = ranked[0]
+  const chartData = [{ day: 'Mon', score: 67 }, { day: 'Tue', score: 72 }, { day: 'Wed', score: 69 }, { day: 'Thu', score: 78 }, { day: 'Fri', score: 74 }, { day: 'Sat', score: 82 }, { day: 'Sun', score: average }]
+  return <>
+    <PageIntro eyebrow="SRMU CAMPUS · SAMPLE DATA" title="Welcome, Salim Arshad Siddiqui" description="B.Tech CSE (AI & ML) · Group 52 · Your campus comfort snapshot for Shri Ramswaroop Memorial University, Lucknow." action={<NavLink className="button button-primary" to="/report"><MessageSquareText size={16} /> Share an update</NavLink>} />
+    <section className="stats-grid" aria-label="SRMU sample campus statistics"><StatCard label="Sample campus areas" value={campusLocations.length.toString().padStart(2, '0')} note="Illustrative SRMU locations" icon={MapPin} tone="green" /><StatCard label="Comfortable in sample" value={`${comfortable} / ${campusLocations.length}`} note="Score of 60 or higher" icon={Sparkles} tone="mint" trend /><StatCard label="High crowding in sample" value={crowded.toString().padStart(2, '0')} note="Fictional demo conditions" icon={Users} tone="amber" /><StatCard label="Average sample comfort" value={`${average}`} note="Calculated from demo data" icon={Gauge} tone="blue" trend /></section>
+    <div className="dashboard-grid"><section className="panel trend-panel"><div className="panel-heading"><div><h2>Comfort over time</h2><p>Seeded weekly history · demo scores below</p></div><span className="chart-legend"><i /> Sample history</span></div><div className="chart-wrap trend-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData} margin={{ top: 10, right: 6, left: -20, bottom: 0 }}><defs><linearGradient id="comfortFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#1d8061" stopOpacity={0.2} /><stop offset="100%" stopColor="#1d8061" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#edf0ed" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#8a958e', fontSize: 11 }} dy={10} /><YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fill: '#8a958e', fontSize: 11 }} /><Tooltip content={<ChartTooltip suffix=" comfort" />} /><Area type="monotone" dataKey="score" name="Score" stroke="#1c7d5d" strokeWidth={2.5} fill="url(#comfortFill)" activeDot={{ r: 5, fill: '#fff', stroke: '#1c7d5d', strokeWidth: 2 }} /></AreaChart></ResponsiveContainer></div><div className="chart-footnote"><span><span className="sample-indicator" /> Sample snapshot</span><span>Local reports update location scores</span></div></section>
+      <section className="panel recommendation-panel"><div className="panel-heading"><div><h2>A good fit in this demo</h2><p>Top-ranked sample campus area</p></div><span className="recommend-icon"><Sparkles size={17} /></span></div><div className="recommend-art"><div className="sun-disc" /><div className="art-window" /><div className="art-plant plant-one" /><div className="art-plant plant-two" /><div className="art-desk" /><div className="art-book" /><div className="art-chair" /></div><div className="recommend-location"><div><span className="micro-label">TOP SAMPLE PICK</span><h3>{suggestion.name}</h3><span className="recommend-meta"><span className="sample-indicator" /> {suggestion.noise} zone <span>·</span> {suggestion.crowd} crowd</span></div><ScoreBadge score={getComfortScore(suggestion)} compact /></div><NavLink className="text-link" to="/radar">Explore campus radar <ArrowRight size={15} /></NavLink></section>
+      <section className="panel ranking-panel"><div className="panel-heading"><div><h2>Location ranking</h2><p>Sorted by comfort score</p></div><NavLink className="subtle-link" to="/locations">View all <ArrowRight size={14} /></NavLink></div><div className="ranking-list">{ranked.slice(0, 5).map((location, index) => <div className="ranking-row" key={location.id}><span className={`rank-index ${index === 0 ? 'rank-first' : ''}`}>{String(index + 1).padStart(2, '0')}</span><span className={`location-symbol ${location.accent}`}><MapPin size={15} /></span><span className="rank-name"><strong>{location.name}</strong><small>{location.crowd} crowd · {location.noise.toLowerCase()}</small></span><div className="rank-meter"><span style={{ width: `${getComfortScore(location)}%` }} /></div><ScoreBadge score={getComfortScore(location)} compact /></div>)}</div></section>
+      <section className="panel activity-panel"><div className="panel-heading"><div><h2>Recent campus reports</h2><p>Fictional seed reports and local demo submissions</p></div><span className="activity-count">{reports.length} reports</span></div>{reports.length ? <div className="report-list">{reports.slice(0, 4).map((report) => <div className="report-row" key={report.id}><span className="report-avatar">{report.author.slice(0, 1)}</span><div className="report-body"><div><strong>{report.locationName}</strong><time>{formatTime(report.submittedAt)}</time></div><p>{report.comment || `${report.crowd} crowd · ${report.noise.toLowerCase()} noise`}</p></div><ScoreBadge score={report.score} compact /></div>)}</div> : <EmptyState title="No recent reports" detail="Share the first campus update." />}<NavLink to="/report" className="text-link activity-link">Add a campus report <ArrowRight size={15} /></NavLink></section></div>
+    <CampusUpdates />
+  </>
+}
+
+function CampusUpdates() {
+  return <section className="campus-updates">
+    <div className="updates-section-heading"><div><span className="eyebrow">SRMU CAMPUS LIFE · SAMPLE CONTENT</span><h2>Events & announcements</h2></div><span className="sample-stamp">Illustrative only</span></div>
+    <div className="updates-grid">
+      <section className="panel updates-panel"><div className="panel-heading"><div><h2><CalendarDays size={15} /> Sample events</h2><p>Example student activities, not an official calendar</p></div></div><div className="sample-event-list">{sampleEvents.map((event) => <article className="sample-event" key={event.id}><span className="event-date-icon"><CalendarDays size={16} /></span><div className="event-copy"><span>{event.category}</span><strong>{event.title}</strong><small>{event.place}</small></div><span className="demo-label">{event.label}</span></article>)}</div></section>
+      <section className="panel updates-panel"><div className="panel-heading"><div><h2><Megaphone size={15} /> Sample notices</h2><p>CampusPulse prototype concepts and demo notices</p></div></div><div className="sample-notice-list">{sampleAnnouncements.map((announcement) => <article className="sample-notice" key={announcement.id}><div><strong>{announcement.title}</strong><span className="demo-label">{announcement.label}</span></div><p>{announcement.detail}</p></article>)}</div></section>
+    </div>
+  </section>
+}
+
+function ChartTooltip({ active, payload, label, suffix = '' }: { active?: boolean; payload?: Array<{ value: number; name?: string; color?: string }>; label?: string; suffix?: string }) {
+  if (!active || !payload?.length) return null
+  return <div className="chart-tooltip"><strong>{label}</strong>{payload.map((item, index) => <span key={index}><i style={{ background: item.color ?? '#1d8061' }} />{item.name ?? 'Score'}: {item.value}{suffix}</span>)}</div>
+}
+
+function CampusRadar() {
+  const { campusLocations } = useCampus()
+  const highCrowdCount = campusLocations.filter((location) => location.crowd === 'High').length
+  const activityLevel = highCrowdCount >= 4 ? 'High activity' : highCrowdCount >= 2 ? 'Moderate activity' : 'Calm activity'
+  const routeState = useLocation().state as { locationId?: string } | null
+  const [selectedId, setSelectedId] = useState(routeState?.locationId ?? campusLocations[0]?.id ?? '')
+  const selected = campusLocations.find((item) => item.id === selectedId) ?? campusLocations[0]
+  return <><PageIntro eyebrow="SRMU CAMPUS · SAMPLE VIEW" title="Campus radar" description="Illustrative comfort scores and fictional conditions for sample campus study, learning, and common areas." action={<span className="status-chip"><span className="sample-indicator" /> Demo data · not live</span>} />
+    <div className="radar-layout"><section className="panel map-panel"><div className="map-toolbar"><div className="map-key"><span className="key-dot low" /> Comfortable <span className="key-dot mid" /> Mixed <span className="key-dot high" /> Busy</div><span className="map-north"><span>↑</span> SRMU CAMPUS</span></div><div className="campus-map" role="region" aria-label="Illustrative SRMU campus map with clickable sample location markers"><div className="map-grid" /><div className="map-lawn lawn-main" /><div className="map-lawn lawn-east" /><div className="map-lawn lawn-south" /><div className="map-path path-one" /><div className="map-path path-two" /><div className="map-path path-three" /><div className="map-building building-library"><BookOpen size={16} /><span>SRMU LIBRARY</span></div><div className="map-building building-cafe"><span>CAFETERIA</span></div><div className="map-building building-a"><span>ACADEMIC A</span></div><div className="map-building building-b"><span>ACADEMIC B</span></div><div className="map-building building-lab"><Cpu size={15} /><span>CSE LABS</span></div><div className="map-building building-hub"><span>ACTIVITY CENTRE</span></div><div className="map-tree tree-a" /><div className="map-tree tree-b" /><div className="map-tree tree-c" /><div className="map-tree tree-d" /><div className="map-tree tree-e" />{campusLocations.map((location) => <button key={location.id} className={`map-marker crowd-${location.crowd.toLowerCase()} ${selectedId === location.id ? 'marker-selected' : ''}`} style={{ left: `${location.mapX}%`, top: `${location.mapY}%` }} onClick={() => setSelectedId(location.id)} aria-label={`${location.name}, sample comfort ${getComfortScore(location)}`}><span className="marker-pulse" /><span className="marker-core"><MapPin size={14} /></span><span className="marker-label">{location.name}<b>{getComfortScore(location)}</b></span></button>)}<div className="map-scale"><span /> Illustrative</div></div><div className="map-caption"><span><MapPin size={14} /> {campusLocations.length} sample areas</span><span>Illustrative campus map · not to scale</span></div></section>{selected && <LocationDetail location={selected} />}</div>
+    <section className="panel radar-strip"><div><span className="radar-strip-icon"><Activity size={17} /></span><div><strong>SRMU comfort snapshot</strong><small>Fictional demo conditions, not live university data</small></div></div><div className="pulse-bars" aria-label="Illustrative campus crowd index">{Array.from({ length: 24 }, (_, i) => <i key={i} />)}</div><span className="pulse-label">{activityLevel} · sample</span><span className="pulse-time">Illustrative only</span></section></>
+}
+
+function LocationDetail({ location }: { location: Location }) {
+  const score = getComfortScore(location)
+  return <aside className="panel location-detail"><div className="detail-top"><span className={`detail-place-icon ${location.accent}`}><MapPin size={18} /></span><span className="detail-updated"><Clock3 size={13} /> {location.updatedAt}</span></div><h2>{location.name}</h2><p className="detail-description">{location.description}</p><div className="detail-score"><div><span className="micro-label">COMFORT SCORE</span><div className="detail-score-value">{score}<span>/100</span></div></div><ScoreBadge score={score} /></div><div className="score-track"><span style={{ width: `${score}%` }} /></div><div className="metric-list"><MetricRow icon={Users} label="Crowd level" value={location.crowd} /><MetricRow icon={Activity} label="Noise level" value={location.noise} /><MetricRow icon={Layers3} label="Seating" value={location.seating} /><MetricRow icon={Wifi} label="Wi-Fi" value={location.wifi} /></div><div className="why-score"><strong><Sparkles size={14} /> Why this score?</strong><p>{explainScore(location)}</p></div><div className="activity-tip"><span><BookOpen size={15} /></span><div><small>GOOD FOR</small><strong>{location.activity}</strong></div></div><NavLink to="/report" className="button button-primary detail-report"><MessageSquareText size={15} /> Update this location</NavLink></aside>
+}
+
+function MetricRow({ icon: Icon, label, value }: { icon: typeof Users; label: string; value: string }) {
+  return <div className="metric-row"><span><Icon size={15} />{label}</span><strong>{value}</strong></div>
+}
+
+function explainScore(location: Location) {
+  const strengths: string[] = []
+  if (location.seating === 'Available') strengths.push('ample seating')
+  if (location.noise === 'Quiet') strengths.push('a quiet atmosphere')
+  if (location.crowd === 'Low') strengths.push('low foot traffic')
+  if (location.wifi === 'Excellent') strengths.push('excellent Wi-Fi')
+  const positives = strengths.length ? `It scores well for ${strengths.join(', ')}.` : 'Its current mix of seating, noise, crowding, and Wi-Fi makes this a balanced option.'
+  const challenges = [location.seating === 'Unavailable' && 'no available seating', location.noise === 'Noisy' && 'higher noise', location.crowd === 'High' && 'busy foot traffic', location.wifi === 'Poor' && 'limited Wi-Fi'].filter(Boolean)
+  return challenges.length ? `${positives} Keep in mind ${challenges.join(' and ')}.` : positives
+}
+
+function LocationExplorer() {
+  const { campusLocations } = useCampus()
+  const [query, setQuery] = useState('')
+  const [crowdFilter, setCrowdFilter] = useState('All levels')
+  const [sortBy, setSortBy] = useState('Comfort score')
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const filtered = useMemo(() => campusLocations.filter((location) => `${location.name} ${location.shortLabel} ${location.activity} ${location.description}`.toLowerCase().includes(query.toLowerCase()) && (crowdFilter === 'All levels' || location.crowd === crowdFilter)).sort((a, b) => sortBy === 'Comfort score' ? getComfortScore(b) - getComfortScore(a) : a.name.localeCompare(b.name)), [campusLocations, query, crowdFilter, sortBy])
+  return <><PageIntro eyebrow="FIND YOUR PLACE" title="Explore locations" description="Compare the little details that make a good place to focus, connect, or take a breather." action={<span className="results-count"><strong>{filtered.length}</strong> of {campusLocations.length} locations</span>} /><div className="explorer-toolbar"><label className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search locations or activities" aria-label="Search locations" />{query && <button aria-label="Clear search" onClick={() => setQuery('')}><X size={15} /></button>}</label><label className="select-control"><Filter size={15} /><select value={crowdFilter} onChange={(event) => setCrowdFilter(event.target.value)} aria-label="Filter by crowd level"><option>All levels</option><option>Low</option><option>Medium</option><option>High</option></select><ChevronDown size={14} /></label><label className="select-control sort-control"><span>Sort by</span><select value={sortBy} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort locations"><option>Comfort score</option><option>Name</option></select><ChevronDown size={14} /></label></div>{filtered.length ? <div className="location-grid">{filtered.map((location) => <LocationCard key={location.id} location={location} expanded={expanded === location.id} onToggle={() => setExpanded(expanded === location.id ? null : location.id)} />)}</div> : <EmptyState title="No locations match" detail="Try another name or adjust your crowd filter." action={<button className="button button-secondary" onClick={() => { setQuery(''); setCrowdFilter('All levels') }}>Clear filters</button>} />}</>
+}
+
+function LocationCard({ location, expanded, onToggle }: { location: Location; expanded: boolean; onToggle: () => void }) {
+  const score = getComfortScore(location)
+  const navigate = useNavigate()
+  return <article className={`location-card ${expanded ? 'location-expanded' : ''}`}><div className="location-card-top"><span className={`location-symbol large ${location.accent}`}><MapPin size={17} /></span><span className="location-updated"><Clock3 size={12} /> {location.updatedAt}</span></div><div className="location-title-row"><div><h2>{location.name}</h2><p>{location.shortLabel}</p></div><ScoreBadge score={score} compact /></div><div className="location-card-meter"><span style={{ width: `${score}%` }} /></div><div className="location-metrics"><span className={`mini-metric crowd-${location.crowd.toLowerCase()}`}><Users size={13} />{location.crowd}</span><span><Activity size={13} />{location.noise}</span><span><Layers3 size={13} />{location.seating}</span><span><Wifi size={13} />{location.wifi}</span></div><div className="location-good-for"><span>GOOD FOR</span><strong>{location.activity}</strong></div>{expanded && <div className="location-explanation"><strong><Sparkles size={13} /> Score breakdown</strong><p>{explainScore(location)} Score: {score}/100 using seating (35%), noise comfort (30%), crowd comfort (20%), and Wi-Fi (15%).</p></div>}<div className="location-card-actions"><button className="button button-secondary" onClick={onToggle}>{expanded ? 'Hide details' : 'View details'}<ChevronDown className={expanded ? 'chevron-up' : ''} size={14} /></button><button className="icon-button card-arrow" aria-label={`Open ${location.name} on radar`} onClick={() => navigate('/radar', { state: { locationId: location.id } })}><ArrowRight size={17} /></button></div></article>
+}
+
+function QuickReport() {
+  const { campusLocations, addReport, reports, persistenceIssue } = useCampus()
+  const [locationId, setLocationId] = useState(campusLocations[0]?.id ?? '')
+  const [crowd, setCrowd] = useState<CrowdLevel>('Low')
+  const [noise, setNoise] = useState<NoiseLevel>('Quiet')
+  const [seating, setSeating] = useState<SeatingLevel>('Available')
+  const [wifi, setWifi] = useState<WifiLevel>('Good')
+  const [comment, setComment] = useState('')
+  const [success, setSuccess] = useState('')
+  const latest = reports[0]
+  const previewScore = getComfortScore({ crowd, noise, seating, wifi })
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const location = campusLocations.find((item) => item.id === locationId)
+    if (!location) return
+    const report = addReport({ locationId, crowd, noise, seating, wifi, comment: comment.trim() })
+    if (!report) return
+    setSuccess(`Report added for ${location.name}. Its comfort score is now ${report.score}.`)
+    setComment('')
+  }
+  return <><PageIntro eyebrow="YOUR OBSERVATION MATTERS" title="Quick report" description="A quick check-in helps everyone find their next good place on campus." /><div className="report-layout"><form className="panel report-form" onSubmit={handleSubmit}><div className="form-heading"><span className="form-icon"><MessageSquareText size={19} /></span><div><h2>How does it feel right now?</h2><p>Share what you're seeing. Reports are anonymous in this demo.</p></div></div>{success && <div className="success-message" role="status"><Check size={16} />{success}<button type="button" aria-label="Dismiss success message" onClick={() => setSuccess('')}><X size={15} /></button></div>}{persistenceIssue && <div className="warning-message" role="status"><Info size={15} />Browser storage is unavailable. This report will be kept for this session only.</div>}
+      <div className="form-field"><label htmlFor="location">Location <span>*</span></label><div className="input-wrap"><MapPin size={16} /><select required id="location" value={locationId} onChange={(event) => setLocationId(event.target.value)}>{campusLocations.map((location) => <option value={location.id} key={location.id}>{location.name}</option>)}</select><ChevronDown size={15} /></div></div><div className="form-two-col"><ChoiceField label="Crowd level" id="crowd" value={crowd} onChange={(value) => setCrowd(value as CrowdLevel)} choices={['Low', 'Medium', 'High']} icon={Users} /><ChoiceField label="Noise level" id="noise" value={noise} onChange={(value) => setNoise(value as NoiseLevel)} choices={['Quiet', 'Moderate', 'Noisy']} icon={Activity} /><ChoiceField label="Seating availability" id="seating" value={seating} onChange={(value) => setSeating(value as SeatingLevel)} choices={['Available', 'Limited', 'Unavailable']} icon={Layers3} /><ChoiceField label="Wi-Fi quality" id="wifi" value={wifi} onChange={(value) => setWifi(value as WifiLevel)} choices={['Excellent', 'Good', 'Fair', 'Poor']} icon={Wifi} /></div><div className="form-field"><label htmlFor="comment">Anything else? <span className="optional">OPTIONAL</span></label><textarea id="comment" value={comment} onChange={(event) => setComment(event.target.value)} maxLength={180} placeholder="A short note for other students..." rows={3} /><div className="character-count">{comment.length}/180</div></div><div className="form-bottom"><span><ShieldCheck size={15} /> No personal information is collected</span><button className="button button-primary" type="submit"><Send size={15} /> Submit report</button></div></form>
+    <aside className="report-aside"><section className="panel score-preview"><span className="micro-label">LIVE SCORE PREVIEW</span><div className="preview-score"><strong>{previewScore}</strong><span>/100</span><ScoreBadge score={previewScore} /></div><p>Calculated from this report's conditions using the campus comfort formula.</p><div className="preview-breakdown">{[['Seating', seatingValues[seating], 35], ['Noise comfort', noiseValues[noise], 30], ['Crowd comfort', crowdValues[crowd], 20], ['Wi-Fi quality', wifiValues[wifi], 15]].map(([label, value, weight]) => <div key={label as string}><span>{label}</span><span>{value}<small> × {weight}%</small></span></div>)}</div><div className="formula-note">Seating 35% · Noise 30% · Crowd 20% · Wi-Fi 15%</div></section><section className="panel latest-report"><div className="panel-heading"><div><h2>Latest report</h2><p>Most recent campus check-in</p></div><Clock3 size={16} /></div>{latest ? <><div className="latest-location"><span className="report-avatar">{latest.author.slice(0, 1)}</span><div><strong>{latest.locationName}</strong><small>{formatTime(latest.submittedAt)}</small></div><ScoreBadge score={latest.score} compact /></div><p className="latest-note">{latest.comment || `${latest.crowd} crowd, ${latest.noise.toLowerCase()} noise, ${latest.seating.toLowerCase()} seating.`}</p></> : <EmptyState title="Be the first" detail="Your report will appear here." />}</section><div className="privacy-note"><ShieldCheck size={17} /><span><strong>Designed with privacy in mind</strong><small>Demo reports stay in this browser and can be reset by clearing local storage.</small></span></div></aside></div></>
+}
+
+function ChoiceField({ label, id, value, onChange, choices, icon: Icon }: { label: string; id: string; value: string; onChange: (value: string) => void; choices: string[]; icon: typeof Users }) {
+  return <div className="form-field"><label htmlFor={id}>{label} <span>*</span></label><div className="input-wrap"><Icon size={16} /><select id={id} value={value} onChange={(event) => onChange(event.target.value)} required>{choices.map((choice) => <option key={choice}>{choice}</option>)}</select><ChevronDown size={15} /></div></div>
+}
+
+function Analytics() {
+  const { campusLocations, reports } = useCampus()
+  const sorted = [...campusLocations].sort((a, b) => getComfortScore(b) - getComfortScore(a))
+  const average = Math.round(campusLocations.reduce((total, location) => total + getComfortScore(location), 0) / campusLocations.length)
+  const crowded = [...campusLocations].sort((a, b) => crowdValues[a.crowd] - crowdValues[b.crowd])[0]
+  const comfortData = sorted.map((location) => ({ name: location.shortLabel, score: getComfortScore(location) }))
+  const crowdTrendData = reports.slice(0, 8).reverse().map((report, index) => ({ report: `#${index + 1}`, crowdIndex: { Low: 25, Medium: 60, High: 90 }[report.crowd] }))
+  const noiseData = (['Quiet', 'Moderate', 'Noisy'] as NoiseLevel[]).map((level) => ({ name: level, value: campusLocations.filter((location) => location.noise === level).length }))
+  const noiseColors = ['#2a8b68', '#e4a344', '#db7667']
+  return <><PageIntro eyebrow="CAMPUS PULSE, IN NUMBERS" title="Analytics" description="A clearer view of where campus feels good, and where students may need another option." action={<span className="demo-chip"><span /> Demo dataset</span>} /><section className="analytics-summary"><div><span className="summary-icon"><Gauge size={17} /></span><span><small>AVERAGE COMFORT</small><strong>{average}<i>/100</i></strong></span></div><div><span className="summary-icon soft-green"><Sparkles size={17} /></span><span><small>TOP LOCATION</small><strong className="summary-text">{sorted[0]?.shortLabel}</strong></span></div><div><span className="summary-icon soft-orange"><Users size={17} /></span><span><small>MOST CROWDED</small><strong className="summary-text">{crowded?.shortLabel}</strong></span></div><div><span className="summary-icon soft-blue"><MessageSquareText size={17} /></span><span><small>REPORTS SUBMITTED</small><strong>{reports.length}<i> total</i></strong></span></div></section>
+    <div className="analytics-grid"><section className="panel analytics-chart wide-chart"><div className="panel-heading"><div><h2>Comfort by location</h2><p>Current score · out of 100</p></div><span className="chart-legend"><i /> Comfort score</span></div><div className="chart-wrap bar-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={comfortData} margin={{ top: 5, right: 6, left: -20, bottom: 0 }}><CartesianGrid vertical={false} stroke="#edf0ed" /><XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#87918a', fontSize: 10 }} interval={0} dy={9} /><YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fill: '#87918a', fontSize: 10 }} /><Tooltip content={<ChartTooltip suffix=" / 100" />} cursor={{ fill: '#f4f7f4' }} /><Bar dataKey="score" name="Comfort" fill="#247b5d" radius={[4, 4, 0, 0]} maxBarSize={38} /></BarChart></ResponsiveContainer></div></section>
+      <section className="panel analytics-chart"><div className="panel-heading"><div><h2>Crowd trends</h2><p>Activity index across recent reports</p></div><span className="chart-legend"><i style={{ background: '#d09b3d' }} /> Crowd index</span></div><div className="chart-wrap small-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={crowdTrendData} margin={{ top: 8, right: 6, left: -24, bottom: 0 }}><defs><linearGradient id="crowdFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#d09b3d" stopOpacity={0.2} /><stop offset="100%" stopColor="#d09b3d" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#edf0ed" /><XAxis dataKey="report" axisLine={false} tickLine={false} tick={{ fill: '#87918a', fontSize: 10 }} dy={8} /><YAxis domain={[0, 100]} axisLine={false} tickLine={false} tick={{ fill: '#87918a', fontSize: 10 }} /><Tooltip content={<ChartTooltip suffix=" crowd index" />} /><Area type="monotone" dataKey="crowdIndex" name="Crowd index" stroke="#d09b3d" strokeWidth={2} fill="url(#crowdFill)" activeDot={{ r: 4 }} /></AreaChart></ResponsiveContainer></div><div className="chart-footnote"><span>Low: 25</span><span>Medium: 60 · High: 90</span></div></section>
+      <section className="panel analytics-chart"><div className="panel-heading"><div><h2>Noise levels</h2><p>Current campus distribution</p></div></div><div className="noise-chart-body"><div className="noise-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={noiseData} dataKey="value" nameKey="name" innerRadius="70%" outerRadius="94%" paddingAngle={4} stroke="none">{noiseData.map((entry, index) => <Cell key={entry.name} fill={noiseColors[index]} />)}</Pie><Tooltip /></PieChart></ResponsiveContainer><div className="donut-total"><strong>{campusLocations.length}</strong><span>zones</span></div></div><div className="noise-legend">{noiseData.map((item, index) => <div key={item.name}><i style={{ background: noiseColors[index] }} /><span>{item.name}</span><strong>{item.value}</strong></div>)}</div></div></section>
+      <section className="panel insight-panel"><div className="insight-header"><span><Sparkles size={17} /></span><div><h2>What stands out</h2><p>Signals from the current demo snapshot</p></div></div><div className="insight-item"><span className="insight-number">01</span><p><strong>{sorted[0]?.name}</strong> ranks highest in the sample data, with a comfort score of {getComfortScore(sorted[0])}.</p></div><div className="insight-item"><span className="insight-number warm">02</span><p><strong>{crowded?.name}</strong> has the highest sample crowd classification. Consider a different sample area for a calmer setting.</p></div><div className="insight-item"><span className="insight-number">03</span><p>Comfort scores combine seating, noise, crowd level, and Wi-Fi. Student submissions are saved locally in this demo.</p></div><NavLink className="text-link" to="/report">Contribute a report <ArrowRight size={15} /></NavLink></section></div><div className="analytics-disclaimer"><Info size={14} /> Snapshot based on fictional demo data and browser-submitted reports. Trend history is illustrative.</div></>
+}
+
+function AwsArchitecture() {
+  const services = [
+    { icon: Cpu, name: 'Amazon EC2', role: 'Application hosting', description: 'Runs the web application and any future API service inside the campus VPC.', color: 'green' },
+    { icon: Database, name: 'Amazon S3', role: 'Static assets & reports', description: 'Stores built static assets and can hold exported, anonymized report data.', color: 'blue' },
+    { icon: ShieldCheck, name: 'AWS IAM', role: 'Secure permissions', description: 'Defines least-privilege roles for application access to AWS resources.', color: 'purple' },
+    { icon: Layers3, name: 'Amazon EBS', role: 'EC2 block storage', description: 'Provides persistent block storage for an EC2-hosted service where needed.', color: 'orange' },
+    { icon: Cloud, name: 'Amazon VPC', role: 'Cloud network', description: 'Isolates application resources within a configurable virtual network.', color: 'teal' },
+  ]
+  return <><PageIntro eyebrow="PROPOSED CLOUD DESIGN" title="AWS architecture" description="A practical path from this browser-based prototype to a small, well-scoped AWS deployment." action={<span className="pending-badge"><span /> Deployment pending</span>} /><section className="architecture-panel panel"><div className="architecture-heading"><div><span className="micro-label">CAMPUSPULSE · PROPOSED DEPLOYMENT</span><h2>From student browser to cloud services</h2></div><span className="architecture-status"><span /> Not deployed</span></div><div className="architecture-flow"><div className="flow-client"><span><Users size={22} /></span><strong>Students</strong><small>Web browser</small></div><div className="flow-connector"><i /><span>HTTPS</span></div><div className="vpc-boundary"><div className="vpc-label"><Cloud size={13} /> Amazon VPC <span>NETWORK BOUNDARY</span></div><div className="flow-ec2"><span><Cpu size={21} /></span><div><strong>Amazon EC2</strong><small>Application host</small></div><em>DEMO PLAN</em></div><div className="ec2-bottom"><div><Layers3 size={15} /><span>Amazon EBS<small>Persistent storage</small></span></div><div><ShieldCheck size={15} /><span>AWS IAM<small>Role permissions</small></span></div></div></div><div className="flow-connector storage-connector"><i /><span>Assets & exports</span></div><div className="flow-s3"><span><Database size={22} /></span><strong>Amazon S3</strong><small>Static assets & reports</small></div></div><div className="architecture-legend"><span><i className="legend-solid" /> Proposed request flow</span><span><i className="legend-dashed" /> Optional future scaling</span></div></section>
+    <div className="service-section-heading"><div><span className="eyebrow">THE BUILDING BLOCKS</span><h2>Core AWS services</h2></div><span className="status-chip"><Info size={14} /> Proposed, not provisioned</span></div><section className="service-grid">{services.map(({ icon: Icon, name, role, description, color }, index) => <article className="service-card" key={name}><div className="service-card-top"><span className={`service-icon ${color}`}><Icon size={18} /></span><span className="service-number">0{index + 1}</span></div><h3>{name}</h3><strong>{role}</strong><p>{description}</p><span className="service-status"><span /> Proposed</span></article>)}</section>
+    <section className="future-scale"><div><span className="future-icon"><ArrowUpRight size={17} /></span><div><span className="micro-label">OPTIONAL FUTURE SCALABILITY</span><h2>Ready to grow beyond one instance</h2><p>Add a load balancer and scaling policy only when traffic and availability needs justify it.</p></div></div><div className="future-services"><span><Layers3 size={17} /><strong>Application Load Balancer</strong><small>Distributes incoming traffic</small><em>FUTURE</em></span><ArrowRight size={17} /><span><Activity size={17} /><strong>Auto Scaling</strong><small>Adjusts EC2 capacity</small><em>FUTURE</em></span></div></section><div className="aws-note"><ShieldCheck size={16} /><p><strong>Honest deployment status</strong> This capstone prototype currently runs locally with Vite and stores demo data in browser LocalStorage. No AWS resources are provisioned. The diagram is a proposal, not a deployment claim.</p></div></>
+}
+
+function StudentProfile() {
+  return <><PageIntro eyebrow="STUDENT PROJECT PROFILE" title="Student profile" description="Academic details for the CampusPulse capstone project." action={<span className="demo-chip"><span /> Project attribution</span>} />
+    <section className="profile-hero panel"><div className="profile-identity"><div className="profile-large-avatar">SS</div><div><span className="micro-label">STUDENT DEVELOPER</span><h2>{studentProfile.name}</h2><p>{studentProfile.program}</p></div></div><div className="profile-enrollment"><span><GraduationCap size={16} /> {studentProfile.programShort}</span><span><Users size={15} /> Group {studentProfile.group}</span></div></section>
+    <section className="profile-details panel"><div className="panel-heading"><div><h2>Academic details</h2><p>University and student information supplied for this project</p></div><span className="profile-detail-icon"><ShieldCheck size={17} /></span></div><div className="profile-detail-grid"><ProfileField label="Full name" value={studentProfile.name} /><ProfileField label="University" value={studentProfile.university} /><ProfileField label="Program" value={studentProfile.program} /><ProfileField label="Roll number" value={studentProfile.rollNumber} /><ProfileField label="Group" value={studentProfile.group} /><ProfileField label="Campus" value={`${studentProfile.campus}, ${studentProfile.location}`} /></div></section>
+    <section className="profile-project-panel"><span className="project-emblem"><Leaf size={18} /></span><div><span className="micro-label">CURRENT CAPSTONE</span><strong>{studentProfile.project}</strong><small>AWS Cloud Computing / Student Capstone Project · Demo prototype</small></div><NavLink className="text-link" to="/about">Project details <ArrowRight size={14} /></NavLink></section>
+    <p className="profile-privacy-note"><Info size={14} /> Student details are displayed for this local project prototype and are not submitted with campus reports.</p>
+  </>
+}
+
+function ProfileField({ label, value }: { label: string; value: string }) {
+  return <div className="profile-field"><span>{label}</span><strong>{value}</strong></div>
+}
+
+function About() {
+  return <><PageIntro eyebrow="PROJECT OVERVIEW" title="About project" description="The student capstone behind the SRMU campus comfort experience." action={<span className="demo-chip"><span /> AWS Cloud Computing · Capstone</span>} />
+    <section className="project-hero panel"><div className="project-hero-copy"><span className="micro-label">CAMPUSPULSE · SMART CAMPUS COMFORT RADAR</span><h2>A practical student platform for a more comfortable campus day.</h2><p>CampusPulse brings together campus comfort, crowd levels, student feedback, sample events and announcements, and a Lost & Found concept in one responsive student-facing interface.</p><NavLink className="button button-primary" to="/radar"><Compass size={16} /> Explore SRMU campus demo</NavLink></div><div className="project-hero-seal"><img src="/srmu-logo.png" alt="Official Shri Ramswaroop Memorial University logo" /><span>{university.name}</span><small>{university.city}</small></div></section>
+    <section className="project-facts panel"><div className="panel-heading"><div><h2>Project information</h2><p>Student capstone attribution</p></div><span className="profile-detail-icon"><Info size={17} /></span></div><div className="profile-detail-grid"><ProfileField label="Project name" value={studentProfile.project} /><ProfileField label="Project type" value="AWS Cloud Computing / Student Capstone Project" /><ProfileField label="Student developer" value={studentProfile.name} /><ProfileField label="University" value={studentProfile.university} /><ProfileField label="Program" value={studentProfile.program} /><ProfileField label="Roll number" value={studentProfile.rollNumber} /><ProfileField label="Group" value={studentProfile.group} /><ProfileField label="Campus" value={`${studentProfile.campus}, ${studentProfile.location}`} /></div><div className="project-purpose"><span>PURPOSE</span><p>A smart student campus platform for monitoring campus comfort, crowd levels, student feedback, campus events, announcements, and Lost & Found.</p></div></section>
+    <section className="about-content-grid"><article className="about-content"><span className="about-index">01 / THE PROBLEM</span><h2>Campus conditions change.</h2><p>Students need a simple way to compare places to study, meet, or reset without assuming a venue is quiet or has available seating.</p></article><article className="about-content"><span className="about-index">02 / THE APPROACH</span><h2>Make comfort transparent.</h2><p>CampusPulse turns crowd, noise, seating, and Wi-Fi observations into a weighted score with a clear explanation for each location.</p></article><article className="about-content"><span className="about-index">03 / THE NEXT STEP</span><h2>Designed to extend.</h2><p>The local demo can grow toward shared reporting, accessible campus routes, official event feeds, and carefully scoped AWS hosting.</p></article></section>
+    <section className="stack-section"><div><span className="eyebrow">BUILT FOR A QUICK DEMO</span><h2>Technology stack</h2><p>Lightweight foundations, no paid APIs, and a clear path to AWS.</p></div><div className="tech-tags">{['React', 'Vite', 'TypeScript', 'Tailwind CSS', 'React Router', 'Recharts', 'Lucide', 'LocalStorage', 'AWS (proposed)'].map((tech) => <span key={tech}>{tech}</span>)}</div></section><p className="about-disclaimer">All campus conditions, events, announcements, and scores in this build are fictional sample data. They are not live SRMU information. AWS services are proposed and have not been deployed.</p>
+  </>
+}
+
+function EmptyState({ title, detail, action }: { title: string; detail: string; action?: ReactNode }) {
+  return <div className="empty-state"><span><Search size={19} /></span><strong>{title}</strong><p>{detail}</p>{action}</div>
+}
+
+function formatTime(dateString: string) {
+  const date = new Date(dateString)
+  const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000))
+  if (minutes < 1) return 'Just now'
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} hr ago`
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+function App() {
+  return <BrowserRouter><Routes><Route element={<AppShell />}><Route index element={<Dashboard />} /><Route path="radar" element={<CampusRadar />} /><Route path="locations" element={<LocationExplorer />} /><Route path="report" element={<QuickReport />} /><Route path="analytics" element={<Analytics />} /><Route path="aws" element={<AwsArchitecture />} /><Route path="profile" element={<StudentProfile />} /><Route path="about" element={<About />} /><Route path="*" element={<Dashboard />} /></Route></Routes></BrowserRouter>
+}
+export default App
